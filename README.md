@@ -28,6 +28,17 @@ python instructions.py --root /path/to/repo --diff src tests --json
 
 The first command lists files from root to leaf. The second shows changes when moving from src to tests. Use JSON for scripts. A missing directory or a path outside the root exits with status 2.
 
+## Why was AGENTS.md skipped?
+
+Run `python instructions.py --root example --explain app` to see each candidate
+from the root through the target. For example, a nonempty override in the
+same directory produces `AGENTS.md (shadowed by override)`. Empty overrides
+allow the regular file to be selected. Other reasons include missing files,
+symlinks and non-file paths. The report contains paths and reasons only.
+
+Add `--json` for a mapping from each target to its candidate paths and reasons.
+Use `--diff` separately to compare selected paths.
+
 ## Scope
 
 Models the default Codex repository filename order. Each directory contributes its first nonempty regular file, checking AGENTS.override.md before AGENTS.md. The tool skips instruction symlinks and resolves target directories. It only compares filenames. It does not model global instructions, custom fallbacks, byte limits or semantic conflicts. It never runs an agent or sends data over the network.

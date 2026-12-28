@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 
-def chain(root, target):
+def explain(root, target):
     root = Path(root).resolve(strict=True)
     current = (root / target).resolve(strict=True)
     if not current.is_dir():
@@ -14,12 +14,28 @@ def chain(root, target):
     directory = root
     for part in ('', *parts):
         directory /= part
+        selected = False
         for name in ('AGENTS.override.md', 'AGENTS.md'):
             candidate = directory / name
-            if not candidate.is_symlink() and candidate.is_file() and candidate.stat().st_size:
-                result.append(candidate.relative_to(root).as_posix())
-                break
+            if candidate.is_symlink():
+                reason = 'symlink'
+            elif not candidate.exists():
+                reason = 'missing'
+            elif not candidate.is_file():
+                reason = 'not a file'
+            elif not candidate.stat().st_size:
+                reason = 'empty'
+            elif selected:
+                reason = 'shadowed by override'
+            else:
+                reason = 'selected'
+                selected = True
+            result.append((candidate.relative_to(root).as_posix(), reason))
     return result
+
+
+def chain(root, target):
+    return [path for path, reason in explain(root, target) if reason == 'selected']
 
 
 def main():
@@ -27,12 +43,15 @@ def main():
     parser.add_argument('directories', nargs='+', help='directories relative to the repository root')
     parser.add_argument('--root', default='.')
     parser.add_argument('--json', action='store_true')
-    parser.add_argument('--diff', action='store_true', help='compare two directory chains')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--explain', action='store_true', help='show why each candidate was selected or skipped')
+    mode.add_argument('--diff', action='store_true', help='compare two directory chains')
     args = parser.parse_args()
     if args.diff and len(args.directories) != 2:
         parser.error('--diff needs two directories')
     try:
-        rows = [chain(args.root, path) for path in args.directories]
+        inspect = explain if args.explain else chain
+        rows = [inspect(args.root, path) for path in args.directories]
     except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))
     if args.diff:
@@ -40,14 +59,21 @@ def main():
         data = {'removed': [x for x in before if x not in after],
                 'added': [x for x in after if x not in before]}
     else:
+        if args.explain:
+            rows = [dict(row) for row in rows]
         data = dict(zip(args.directories, rows))
     if args.json:
         print(json.dumps(data, indent=2))
     else:
         for label, paths in data.items():
             print(label)
+            if args.explain:
+                paths = paths.items()
             for path in paths or ['(none)']:
-                print('  ' + path)
+                if args.explain:
+                    print(f'  {path[0]} ({path[1]})')
+                else:
+                    print('  ' + path)
 
 
 if __name__ == '__main__':

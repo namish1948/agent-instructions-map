@@ -31,3 +31,14 @@ class TestMap(unittest.TestCase):
         out = subprocess.check_output([sys.executable, 'instructions.py', '--root',
                                        str(self.root), '--diff', '.', 'app', '--json'])
         self.assertEqual(json.loads(out), {'added': ['app/AGENTS.override.md'], 'removed': []})
+
+    def test_explain(self):
+        cmd = [sys.executable, 'instructions.py', '--root', str(self.root), '--explain', 'app']
+        output = subprocess.check_output(cmd, text=True)
+        self.assertIn('app/AGENTS.md (shadowed by override)', output)
+        self.assertNotIn('private instruction', output)
+        (self.root / 'app/AGENTS.override.md').write_text('')
+        data = json.loads(subprocess.check_output(cmd + ['--json']))
+        self.assertEqual(data['app'], {
+            'AGENTS.override.md': 'missing', 'AGENTS.md': 'selected',
+            'app/AGENTS.override.md': 'empty', 'app/AGENTS.md': 'selected'})
