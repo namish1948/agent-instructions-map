@@ -39,9 +39,24 @@ symlinks and non-file paths. The report contains paths and reasons only.
 Add `--json` for a mapping from each target to its candidate paths and reasons.
 Use `--diff` separately to compare selected paths.
 
+## Custom fallback filenames
+
+If your Codex configuration lists `project_doc_fallback_filenames`, pass
+the same filenames in the same order. This checks candidates after
+`AGENTS.override.md` and `AGENTS.md`.
+
+```sh
+python instructions.py --root example --fallback TEAM_GUIDE.md --fallback .agents.md --diff . support
+```
+
+Expected addition: `support/TEAM_GUIDE.md`. Use `--explain` with the
+same flags to see why a fallback was selected or skipped. Only filenames
+are accepted, not paths. The tool does not read your Codex configuration;
+the flags model the list you specify.
+
 ## Scope
 
-Models the default Codex repository filename order. Each directory contributes its first nonempty regular file, checking AGENTS.override.md before AGENTS.md. The tool skips instruction symlinks and resolves target directories. It only compares filenames. It does not model global instructions, custom fallbacks, byte limits or semantic conflicts. It never runs an agent or sends data over the network.
+Models the default Codex repository filename order. Each directory contributes its first nonempty regular file, checking AGENTS.override.md before AGENTS.md. The tool skips instruction symlinks and resolves target directories. It only compares filenames. It models explicitly supplied fallback filenames but does not read global instructions, configuration, byte limits or semantic conflicts. It never runs an agent or sends data over the network.
 
 [Codex instruction guide](https://developers.openai.com/codex/guides/agents-md/)
 

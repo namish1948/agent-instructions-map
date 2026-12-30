@@ -4,7 +4,19 @@ import json
 from pathlib import Path
 
 
-def explain(root, target):
+def candidate_names(fallbacks=()):
+    names = ['AGENTS.override.md', 'AGENTS.md']
+    for name in fallbacks:
+        if (not isinstance(name, str) or not name or name in ('.', '..')
+                or any(char in name for char in ('/', '\\', ':', '\x00'))):
+            raise ValueError('fallback must be a filename within each directory')
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def explain(root, target, fallbacks=()):
+    names = candidate_names(fallbacks)
     root = Path(root).resolve(strict=True)
     current = (root / target).resolve(strict=True)
     if not current.is_dir():
@@ -14,8 +26,8 @@ def explain(root, target):
     directory = root
     for part in ('', *parts):
         directory /= part
-        selected = False
-        for name in ('AGENTS.override.md', 'AGENTS.md'):
+        selected = None
+        for name in names:
             candidate = directory / name
             if candidate.is_symlink():
                 reason = 'symlink'
@@ -26,16 +38,17 @@ def explain(root, target):
             elif not candidate.stat().st_size:
                 reason = 'empty'
             elif selected:
-                reason = 'shadowed by override'
+                reason = ('shadowed by override' if selected == 'AGENTS.override.md'
+                          else f'shadowed by {selected}')
             else:
                 reason = 'selected'
-                selected = True
+                selected = name
             result.append((candidate.relative_to(root).as_posix(), reason))
     return result
 
 
-def chain(root, target):
-    return [path for path, reason in explain(root, target) if reason == 'selected']
+def chain(root, target, fallbacks=()):
+    return [path for path, reason in explain(root, target, fallbacks) if reason == 'selected']
 
 
 def main():
@@ -43,6 +56,8 @@ def main():
     parser.add_argument('directories', nargs='+', help='directories relative to the repository root')
     parser.add_argument('--root', default='.')
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--fallback', action='append', default=[], metavar='FILENAME',
+                        help='custom instruction filename; repeat in configured priority order')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--explain', action='store_true', help='show why each candidate was selected or skipped')
     mode.add_argument('--diff', action='store_true', help='compare two directory chains')
@@ -51,7 +66,7 @@ def main():
         parser.error('--diff needs two directories')
     try:
         inspect = explain if args.explain else chain
-        rows = [inspect(args.root, path) for path in args.directories]
+        rows = [inspect(args.root, path, args.fallback) for path in args.directories]
     except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))
     if args.diff:
