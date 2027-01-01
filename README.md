@@ -54,9 +54,35 @@ same flags to see why a fallback was selected or skipped. Only filenames
 are accepted, not paths. The tool does not read your Codex configuration;
 the flags model the list you specify.
 
+## Estimate the instruction byte budget
+
+Codex documents a configurable project instruction limit, with 32768 bytes
+(32 KiB) as the default in its [instruction discovery guide](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
+Compare the metadata sizes of selected repository files against your own
+budget:
+
+```sh
+python instructions.py --root example --budget 32768 . app
+python instructions.py --root example --budget 32 app --json
+```
+
+The report lists each selected path, its raw byte length and cumulative
+size, total bytes, available bytes or overage, and the first file whose
+cumulative size exceeds the budget. Use a small budget in the fictional
+example to see an overage. Add `--fallback` flags if configured. An overage
+is diagnostic and exits normally; invalid arguments or inaccessible paths
+exit with status 2. JSON is a mapping by target directory.
+
+This is a **metadata-only estimate**, not a simulation of Codex truncation or
+proof of which instructions entered an actual session. The calculation
+does not read file text, account for whitespace handling or prompt separators,
+read global guidance, or load configuration. It excludes shadowed and empty
+files and skipped symlinks. Use it for stable local repositories; if files
+change during discovery the snapshot may be stale.
+
 ## Scope
 
-Models the default Codex repository filename order. Each directory contributes its first nonempty regular file, checking AGENTS.override.md before AGENTS.md. The tool skips instruction symlinks and resolves target directories. It only compares filenames. It models explicitly supplied fallback filenames but does not read global instructions, configuration, byte limits or semantic conflicts. It never runs an agent or sends data over the network.
+Models the default Codex repository filename order. Each directory contributes its first nonempty regular file, checking AGENTS.override.md before AGENTS.md. The tool skips instruction symlinks and resolves target directories. It reports filenames and optional raw byte lengths. It models explicitly supplied fallback filenames but does not read global instructions, load configuration, predict exact truncation or analyze semantic conflicts. It never runs an agent or sends data over the network.
 
 [Codex instruction guide](https://developers.openai.com/codex/guides/agents-md/)
 

@@ -77,3 +77,66 @@ class TestMap(unittest.TestCase):
         bad = subprocess.run(cmd + ['--fallback', '../outside.md'],
                              capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)
+
+    def test_budget_reports_real_byte_lengths_without_reading(self):
+        from unittest.mock import patch
+        from instructions import budget_report
+        (self.root / 'AGENTS.md').write_bytes('é🙂'.encode('utf8'))
+        (self.root / 'app/AGENTS.override.md').write_bytes(b'12345')
+        (self.root / 'app/AGENTS.md').write_bytes(b'x' * 1000)
+        with patch.object(Path, 'open', side_effect=AssertionError('content read')), \
+             patch.object(Path, 'read_bytes', side_effect=AssertionError('content read')), \
+             patch.object(Path, 'read_text', side_effect=AssertionError('content read')):
+            report = budget_report(self.root, 'app', 9)
+        self.assertEqual(report, {
+            'budget_bytes': 9, 'total_bytes': 11, 'remaining_bytes': 0,
+            'over_by_bytes': 2, 'first_exceeding_file': 'app/AGENTS.override.md',
+            'files': [
+                {'path': 'AGENTS.md', 'bytes': 6, 'cumulative_bytes': 6},
+                {'path': 'app/AGENTS.override.md', 'bytes': 5, 'cumulative_bytes': 11}]})
+
+    def test_budget_exact_boundary_zero_and_empty(self):
+        from instructions import budget_report
+        (self.root / 'AGENTS.md').write_bytes(b'abc')
+        (self.root / 'app/AGENTS.override.md').write_bytes(b'12345')
+        exact = budget_report(self.root, 'app', 8)
+        self.assertEqual(exact['remaining_bytes'], 0)
+        self.assertEqual(exact['over_by_bytes'], 0)
+        self.assertIsNone(exact['first_exceeding_file'])
+        self.assertEqual(budget_report(self.root, 'app', 0)['first_exceeding_file'], 'AGENTS.md')
+        self.assertEqual(budget_report(self.root, 'app', 15)['remaining_bytes'], 7)
+        (self.root / 'AGENTS.md').write_bytes(b'')
+        self.assertEqual(budget_report(self.root, '.', 0)['files'], [])
+
+    def test_budget_fallback_and_symlink(self):
+        from instructions import budget_report
+        (self.root / 'app/AGENTS.override.md').write_bytes(b'')
+        (self.root / 'app/AGENTS.md').write_bytes(b'')
+        (self.root / 'app/TEAM_GUIDE.md').write_bytes(b'fictional guide')
+        report = budget_report(self.root, 'app', 100, ['TEAM_GUIDE.md'])
+        self.assertEqual(report['files'][-1]['path'], 'app/TEAM_GUIDE.md')
+        self.assertEqual(report['files'][-1]['bytes'], 15)
+        symlink = self.root / 'app/AGENTS.override.md'
+        symlink.unlink()
+        try:
+            symlink.symlink_to(self.root / 'AGENTS.md')
+        except OSError:
+            self.skipTest('symlinks unavailable')
+        self.assertEqual(budget_report(self.root, 'app', 100, ['TEAM_GUIDE.md'])['files'][-1]['path'],
+                         'app/TEAM_GUIDE.md')
+
+    def test_budget_cli_text_json_and_bad_arguments(self):
+        cmd = [sys.executable, 'instructions.py', '--root', str(self.root), '--budget', '20', '.', 'app']
+        output = subprocess.check_output(cmd, text=True)
+        self.assertIn('AGENTS.md', output)
+        self.assertIn('first exceeding file: app/AGENTS.override.md', output)
+        self.assertNotIn('private instruction', output)
+        data = json.loads(subprocess.check_output(cmd + ['--json'], text=True))
+        self.assertEqual(data['.']['total_bytes'], 19)
+        self.assertEqual(data['app']['total_bytes'], 38)
+        self.assertEqual(data['app']['over_by_bytes'], 18)
+        for flags in [['--budget', '-1', '.'], ['--budget', '9', '--diff', '.', 'app'],
+                      ['--budget', '9', '..']]:
+            process = subprocess.run([sys.executable, 'instructions.py', '--root', str(self.root)] + flags,
+                                     capture_output=True, text=True)
+            self.assertEqual(process.returncode, 2)
